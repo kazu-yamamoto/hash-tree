@@ -1,6 +1,6 @@
 cabal-version: >=1.10
 name:          hash-tree
-version:       0.1.0
+version:       0.1.1
 license:       BSD3
 license-file:  LICENSE
 maintainer:    Kazu Yamamoto <kazu@iij.ad.jp>
@@ -13,6 +13,7 @@ description:
 
 category:      Data
 build-type:    Simple
+extra-source-files: ChangeLog.md
 
 source-repository head
     type:     git

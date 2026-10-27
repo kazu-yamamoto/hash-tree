@@ -307,7 +307,7 @@ verifyInclusionProof
     -- ^ InclusionProof of the target
     -> Bool
 verifyInclusionProof set leafDigest rootDigest (InclusionProof idx tsiz pps)
-    | idx >= tsiz = False
+    | idx < 0 || idx >= tsiz = False
     | otherwise = verify (idx, tsiz - 1) leafDigest pps
   where
     verify (_, sn) r [] = sn == 0 && r == rootDigest
@@ -390,6 +390,7 @@ verifyConsistencyProof
     -> ConsistencyProof ha
     -> Bool
 verifyConsistencyProof set firstHash secondHash (ConsistencyProof first second path)
+    | first < 0 || first > second = False
     | first == 0 = case path of
         [c] -> secondHash == c
         _ -> False
@@ -401,8 +402,9 @@ verifyConsistencyProof set firstHash secondHash (ConsistencyProof first second p
     path'
         | isPowerOf2 first = firstHash : path
         | otherwise = path
-    verify _ fr sr [] = fr == firstHash && sr == secondHash
-    verify (_, 0) _ _ _ = error "verifyConsistencyProof:verify"
+    -- RFC 9162 Sec 2.1.4.2: sn must be 0 at the end.
+    verify (_, sn) fr sr [] = sn == 0 && fr == firstHash && sr == secondHash
+    verify (_, 0) _ _ _ = False
     verify fsn@(fn, sn) fr sr (c : cs)
         | fn `testBit` 0 || fn == sn =
             let fr' = hash2 set c fr
