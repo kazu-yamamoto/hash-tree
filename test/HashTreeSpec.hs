@@ -69,6 +69,32 @@ spec = do
                 Just dm = digest m mht
                 Just dn = digest n mht
              in verifyConsistencyProof set dm dn proof
+    describe "verifyConsistencyProof (exhaustive)" $ do
+        let mht = fromList set $ map (BS.pack . pure) [0 .. 24]
+            dig k = fromJust $ digest k mht
+        it "accepts valid proofs" $
+            and [ verifyConsistencyProof set (dig m) (dig n) $ fromJust $ generateConsistencyProof m n mht
+                | n <- [1 .. 25], m <- [1 .. n] ] `shouldBe` True
+        it "rejects a proof for (1,2) claimed as (1,n)" $
+            or [ verifyConsistencyProof set (dig 1) (dig 2) proof{secondTreeSize = n'}
+               | n' <- [3 .. 25]
+               , let proof = fromJust $ generateConsistencyProof 1 2 mht ] `shouldBe` False
+        it "never throws for modified sizes" $
+            length [ () | n <- [1 .. 25], m <- [1 .. n], m' <- [-1 .. 26], n' <- [-1 .. 26]
+                        , let proof = fromJust $ generateConsistencyProof m n mht
+                        , verifyConsistencyProof set (dig m) (dig n) proof{firstTreeSize = m', secondTreeSize = n'} ]
+                `shouldSatisfy` (>= 0)
+        it "rejects extended proofs and first > second without errors" $
+            or ( [ verifyConsistencyProof set (dig m) (dig n) proof{consistency = consistency proof ++ [dig 1]}
+                 | n <- [1 .. 25], m <- [1 .. n]
+                 , let proof = fromJust $ generateConsistencyProof m n mht ]
+              ++ [ verifyConsistencyProof set (dig 7) (dig 3) (ConsistencyProof 7 3 [dig 1]) ] ) `shouldBe` False
+    describe "verifyInclusionProof (negative index)" $
+        it "rejects a negative leaf index" $ do
+            let mht = fromList set ["0", "1"]
+                leaf = hash1 set ("0" :: ByteString)
+                proof = fromJust $ generateInclusionProof leaf 2 mht
+            verifyInclusionProof set leaf (fromJust $ digest 2 mht) proof{leafIndex = -2} `shouldBe` False
 
 adjust :: Int -> Int -> Int
 adjust x b
