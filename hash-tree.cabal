@@ -1,4 +1,4 @@
-cabal-version: >=1.10
+cabal-version: 2.0
 name:          hash-tree
 version:       0.1.1
 license:       BSD3
@@ -34,6 +34,7 @@ library
 test-suite spec
     type:             exitcode-stdio-1.0
     main-is:          Spec.hs
+    build-tool-depends: hspec-discover:hspec-discover
     hs-source-dirs:   test .
     other-modules:
         HashTreeSpec
