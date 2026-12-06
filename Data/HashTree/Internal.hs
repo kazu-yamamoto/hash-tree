@@ -38,7 +38,7 @@ import qualified Data.ByteString as BS
 import Data.ByteString.Char8 ()
 import Data.IntMap.Strict (IntMap)
 import qualified Data.IntMap.Strict as IntMap
-import Data.List (foldl')
+import qualified Data.List as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 
@@ -111,10 +111,11 @@ currentHead (MerkleHashTrees _ tsiz htdb _) = IntMap.lookup tsiz htdb
 -- | Getting the root information of the Merkle Hash Tree.
 --   A pair of the current size and the current Merle Tree Hash is returned.
 info :: MerkleHashTrees inp ha -> (TreeSize, Digest ha)
-info mht = (siz, h)
+info mht = case digest siz mht of
+    Just h -> (siz, h)
+    Nothing -> error "info" -- never reach
   where
     siz = size mht
-    Just h = digest siz mht
 
 ----------------------------------------------------------------
 
@@ -163,9 +164,10 @@ idxr (Empty _) = error "idxr"
 fromList
     :: (ByteArrayAccess inp, HashAlgorithm ha)
     => Settings inp ha -> [inp] -> MerkleHashTrees inp ha
-fromList set xs = foldl' (flip add) (empty set) xs
+fromList set xs = L.foldl' (flip add) (empty set) xs
 
 -- | Adding (appending) an element. O(log n)
+--   As in RFC 9162, a duplicate element is appended as well.
 --
 -- >>> info $ add "1" $ empty defaultSettings
 -- (1,2215e8ac4e2b871c2a48189e79738c956c081e23ac2f2415bf77da199dfd920c)
@@ -173,18 +175,17 @@ add
     :: (ByteArrayAccess inp, HashAlgorithm ha)
     => inp -> MerkleHashTrees inp ha -> MerkleHashTrees inp ha
 add a mht@(MerkleHashTrees set tsiz htdb idb) =
-    case Map.lookup hx idb of
-        Just _ -> mht
-        Nothing -> case IntMap.lookup tsiz htdb of
-            Just ht ->
-                let ht' = newht ht
-                    htdb' = IntMap.insert tsiz' ht' htdb
-                 in MerkleHashTrees set tsiz' htdb' idb'
-            Nothing -> mht -- never reach
+    case IntMap.lookup tsiz htdb of
+        Just ht ->
+            let ht' = newht ht
+                htdb' = IntMap.insert tsiz' ht' htdb
+             in MerkleHashTrees set tsiz' htdb' idb'
+        Nothing -> mht -- never reach
   where
     tsiz' = tsiz + 1
     hx = hash1 set a
-    idb' = Map.insert hx tsiz idb
+    -- Keep the index of the first occurrence.
+    idb' = Map.insertWith (\_ old -> old) hx tsiz idb
 
     newht ht = ins ht
       where
@@ -264,6 +265,7 @@ defaultInclusionProof =
         }
 
 -- | Generating 'InclusionProof' for the target at the server side.
+--   For a duplicate element, the proof is for its first occurrence.
 generateInclusionProof
     :: Digest ha
     -- ^ The target hash (leaf digest)
