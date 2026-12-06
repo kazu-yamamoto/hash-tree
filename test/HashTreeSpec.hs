@@ -10,7 +10,6 @@ import Data.ByteString.Base64
 import Data.ByteString.Char8 ()
 import Data.HashTree
 import Data.HashTree.Internal
-import Data.List (nub)
 import Data.Maybe
 import Test.Hspec
 import Test.Hspec.QuickCheck
@@ -24,6 +23,12 @@ instance Arbitrary ByteString where
 instance Arbitrary Input where
     arbitrary = Input . getNonEmpty <$> arbitrary -- Gen (NonEmptyList ByteString)
 
+-- Non empty list with many duplicates
+newtype Dups = Dups [ByteString] deriving (Show)
+
+instance Arbitrary Dups where
+    arbitrary = Dups <$> listOf1 (elements ["a", "b", "c"])
+
 spec :: Spec
 spec = do
     let set = defaultSettings
@@ -36,14 +41,20 @@ spec = do
     describe "fromList" $ do
         prop "create a perfectly branched tree" $ \(Input bss) ->
             let Just ht = currentHead $ fromList set bss
-                ht' = toHashTree set $ nub bss
+                ht' = toHashTree set bss
              in ht == ht'
+        prop "keeps duplicate elements as RFC 9162" $ \(Dups bss) ->
+            let mht = fromList set bss
+                Just ht = currentHead mht
+             in size mht == length bss && ht == toHashTree set bss
+        it "computes the root of duplicate elements" $ do
+            let h = hash1 set "a"
+            info (fromList set ["a", "a"]) `shouldBe` (2, hash2 set h h)
     describe "verifyInclusionProof" $ do
         it "can verify the certificate transparency" $
             verifyInclusionProof set dl d2 iProof `shouldBe` True
-        prop "can verify for a good target" $ \(Input bss0) x0 y0 ->
-            let bss = nub bss0
-                mht = fromList set bss
+        prop "can verify for a good target" $ \(Input bss) x0 y0 ->
+            let mht = fromList set bss
                 len = length bss
                 x0' = adjust x0 len
                 y0' = adjust y0 len
@@ -73,28 +84,57 @@ spec = do
         let mht = fromList set $ map (BS.pack . pure) [0 .. 24]
             dig k = fromJust $ digest k mht
         it "accepts valid proofs" $
-            and [ verifyConsistencyProof set (dig m) (dig n) $ fromJust $ generateConsistencyProof m n mht
-                | n <- [1 .. 25], m <- [1 .. n] ] `shouldBe` True
+            and
+                [ verifyConsistencyProof set (dig m) (dig n) $
+                    fromJust $
+                        generateConsistencyProof m n mht
+                | n <- [1 .. 25]
+                , m <- [1 .. n]
+                ]
+                `shouldBe` True
         it "rejects a proof for (1,2) claimed as (1,n)" $
-            or [ verifyConsistencyProof set (dig 1) (dig 2) proof{secondTreeSize = n'}
-               | n' <- [3 .. 25]
-               , let proof = fromJust $ generateConsistencyProof 1 2 mht ] `shouldBe` False
+            or
+                [ verifyConsistencyProof set (dig 1) (dig 2) proof{secondTreeSize = n'}
+                | n' <- [3 .. 25]
+                , let proof = fromJust $ generateConsistencyProof 1 2 mht
+                ]
+                `shouldBe` False
         it "never throws for modified sizes" $
-            length [ () | n <- [1 .. 25], m <- [1 .. n], m' <- [-1 .. 26], n' <- [-1 .. 26]
-                        , let proof = fromJust $ generateConsistencyProof m n mht
-                        , verifyConsistencyProof set (dig m) (dig n) proof{firstTreeSize = m', secondTreeSize = n'} ]
+            length
+                [ ()
+                | n <- [1 .. 25]
+                , m <- [1 .. n]
+                , m' <- [-1 .. 26]
+                , n' <- [-1 .. 26]
+                , let proof = fromJust $ generateConsistencyProof m n mht
+                , verifyConsistencyProof
+                    set
+                    (dig m)
+                    (dig n)
+                    proof{firstTreeSize = m', secondTreeSize = n'}
+                ]
                 `shouldSatisfy` (>= 0)
         it "rejects extended proofs and first > second without errors" $
-            or ( [ verifyConsistencyProof set (dig m) (dig n) proof{consistency = consistency proof ++ [dig 1]}
-                 | n <- [1 .. 25], m <- [1 .. n]
-                 , let proof = fromJust $ generateConsistencyProof m n mht ]
-              ++ [ verifyConsistencyProof set (dig 7) (dig 3) (ConsistencyProof 7 3 [dig 1]) ] ) `shouldBe` False
+            or
+                ( [ verifyConsistencyProof
+                        set
+                        (dig m)
+                        (dig n)
+                        proof{consistency = consistency proof ++ [dig 1]}
+                  | n <- [1 .. 25]
+                  , m <- [1 .. n]
+                  , let proof = fromJust $ generateConsistencyProof m n mht
+                  ]
+                    ++ [verifyConsistencyProof set (dig 7) (dig 3) (ConsistencyProof 7 3 [dig 1])]
+                )
+                `shouldBe` False
     describe "verifyInclusionProof (negative index)" $
         it "rejects a negative leaf index" $ do
             let mht = fromList set ["0", "1"]
                 leaf = hash1 set ("0" :: ByteString)
                 proof = fromJust $ generateInclusionProof leaf 2 mht
-            verifyInclusionProof set leaf (fromJust $ digest 2 mht) proof{leafIndex = -2} `shouldBe` False
+            verifyInclusionProof set leaf (fromJust $ digest 2 mht) proof{leafIndex = -2}
+                `shouldBe` False
 
 adjust :: Int -> Int -> Int
 adjust x b
