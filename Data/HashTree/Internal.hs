@@ -44,6 +44,7 @@ import qualified Data.Map.Strict as Map
 
 -- $setup
 -- >>> :set -XOverloadedStrings
+-- >>> :set -Wno-incomplete-uni-patterns
 
 ----------------------------------------------------------------
 
@@ -292,10 +293,10 @@ generateInclusionProof h tsiz (MerkleHashTrees _ _ htdb idb) = do
 --
 -- >>> let target = "3"
 -- >>> let mht = fromList defaultSettings ["0","1","2",target,"4","5","6"]
--- >>> let treeSize = 5
+-- >>> let tsiz = 5
 -- >>> let leafDigest = hash1 defaultSettings target
--- >>> let Just proof = generateInclusionProof leafDigest treeSize mht
--- >>> let Just rootDigest = digest treeSize mht
+-- >>> let Just proof = generateInclusionProof leafDigest tsiz mht
+-- >>> let Just rootDigest = digest tsiz mht
 -- >>> verifyInclusionProof defaultSettings leafDigest rootDigest proof
 -- True
 verifyInclusionProof
