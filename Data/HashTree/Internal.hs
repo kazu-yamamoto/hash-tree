@@ -348,14 +348,12 @@ defaultConsistencyProof =
         }
 
 -- | Generating 'ConsistencyProof' for the target at the server side.
+--   'Nothing' is returned if the first tree size is 0,
+--   since RFC 9162 does not define a proof for the empty tree.
 generateConsistencyProof
     :: TreeSize -> TreeSize -> MerkleHashTrees inp ha -> Maybe (ConsistencyProof ha)
 generateConsistencyProof m n (MerkleHashTrees _ _ htdb _)
-    | m < 0 || n < 0 = Nothing
-    | m > n = Nothing
-    | m == 0 = do
-        htn <- IntMap.lookup n htdb
-        return $ ConsistencyProof m n [value htn]
+    | m <= 0 || m > n = Nothing -- RFC 9162 defines no proof for size 0
     | otherwise = do
         htm <- IntMap.lookup m htdb
         htn <- IntMap.lookup n htdb
@@ -393,10 +391,7 @@ verifyConsistencyProof
     -> ConsistencyProof ha
     -> Bool
 verifyConsistencyProof set firstHash secondHash (ConsistencyProof first second path)
-    | first < 0 || first > second = False
-    | first == 0 = case path of
-        [c] -> secondHash == c
-        _ -> False
+    | first <= 0 || first > second = False
     | first == second = null path && firstHash == secondHash
     | otherwise = case path' of
         [] -> False

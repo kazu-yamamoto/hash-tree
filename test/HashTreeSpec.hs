@@ -73,8 +73,8 @@ spec = do
         prop "can verify" $ \(Input bss) m0 n0 ->
             let mht = fromList set bss
                 siz = size mht
-                m0' = adjust m0 siz
-                n0' = adjust n0 siz
+                m0' = adjust m0 siz + 1
+                n0' = adjust n0 siz + 1
                 (m, n) = if m0' <= n0' then (m0', n0') else (n0', m0')
                 proof = fromJust $ generateConsistencyProof m n mht
                 Just dm = digest m mht
@@ -127,6 +127,14 @@ spec = do
                   ]
                     ++ [verifyConsistencyProof set (dig 7) (dig 3) (ConsistencyProof 7 3 [dig 1])]
                 )
+                `shouldBe` False
+    describe "consistency proof for the empty tree" $
+        it "is neither generated nor verified" $ do
+            let mht = fromList set ["0", "1", "2"]
+                d0 = hash0 set
+                d3 = fromJust $ digest 3 mht
+            generateConsistencyProof 0 3 mht `shouldBe` Nothing
+            verifyConsistencyProof set d0 d3 (ConsistencyProof 0 3 [d3])
                 `shouldBe` False
     describe "verifyInclusionProof (negative index)" $
         it "rejects a negative leaf index" $ do
