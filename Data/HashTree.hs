@@ -10,6 +10,7 @@ module Data.HashTree (
     hash0,
     hash1,
     hash2,
+    hash2Range,
 
     -- * Merkle Hash Trees
     MerkleHashTrees,
