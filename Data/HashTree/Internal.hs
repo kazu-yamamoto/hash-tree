@@ -28,6 +28,7 @@ import Data.Bits (
     countLeadingZeros,
     finiteBitSize,
     testBit,
+    unsafeShiftL,
     unsafeShiftR,
     (.&.),
  )
@@ -54,6 +55,9 @@ import qualified Data.Map.Strict as Map
 -- To create this, use 'defaultSettings':
 --
 -- > defaultSettings { hash0 = ..., hash1 = ..., hash2 = ... }
+--
+-- To make the internal digest depend on the range of leaves a node covers,
+-- as Merkle Tree Ladder mode does, use 'hash2Range' instead of 'hash2'.
 data Settings inp ha = Settings
     { hash0 :: Digest ha
     -- ^ A hash value for non input element.
@@ -61,6 +65,10 @@ data Settings inp ha = Settings
     -- ^ A hash function for one input element to calculate the leaf digest.
     , hash2 :: Digest ha -> Digest ha -> Digest ha
     -- ^ A hash function for two input elements to calculate the internal digest.
+    , hash2Range :: Maybe (Index -> Index -> Digest ha -> Digest ha -> Digest ha)
+    -- ^ If given, used instead of 'hash2'.  It takes the first and the last
+    --   index of the leaves which the node covers, then the left and right
+    --   digests.  The default is 'Nothing'.
     }
 
 sha256 :: ByteString -> Digest SHA256
@@ -74,7 +82,15 @@ defaultSettings =
         { hash0 = sha256 ""
         , hash1 = \x -> sha256 (BS.singleton 0x00 `BS.append` x)
         , hash2 = \x y -> sha256 $ BS.concat [BS.singleton 0x01, BA.convert x, BA.convert y]
+        , hash2Range = Nothing
         }
+
+-- | The internal digest of a node which covers the leaves from l to r.
+nodeHash
+    :: Settings inp ha -> Index -> Index -> Digest ha -> Digest ha -> Digest ha
+nodeHash set l r = case hash2Range set of
+    Nothing -> hash2 set
+    Just f -> f l r
 
 ----------------------------------------------------------------
 
@@ -195,14 +211,14 @@ add a mht@(MerkleHashTrees set tsiz htdb idb) =
         ix = tsiz
         x = Leaf hx ix a
 
-        hash2' = hash2 set
+        hash2' = nodeHash set
         ins (Empty _) = x
-        ins l@(Leaf hl il _) = Node (hash2' hl hx) il ix l x
+        ins l@(Leaf hl il _) = Node (hash2' il ix hl hx) il ix l x
         ins t@(Node h il ir l r)
-            | isPowerOf2 sz = Node (hash2' h hx) il ix t x
+            | isPowerOf2 sz = Node (hash2' il ix h hx) il ix t x
             | otherwise =
                 let r' = ins r
-                    h' = hash2' (value l) (value r')
+                    h' = hash2' il ix (value l) (value r')
                  in Node h' il ix l r'
           where
             sz = ir - il + 1
@@ -228,7 +244,7 @@ link
     :: Settings inp ha -> HashTree inp ha -> HashTree inp ha -> HashTree inp ha
 link set l r = Node h (idxl l) (idxr r) l r
   where
-    h = hash2 set (value l) (value r)
+    h = nodeHash set (idxl l) (idxr r) (value l) (value r)
 
 buildup
     :: Settings inp ha -> [HashTree inp ha] -> HashTree inp ha
@@ -307,19 +323,21 @@ verifyInclusionProof
     -> Bool
 verifyInclusionProof set leafDigest rootDigest (InclusionProof idx tsiz pps)
     | idx < 0 || idx >= tsiz = False
-    | otherwise = verify (idx, tsiz - 1) leafDigest pps
+    | otherwise = verify (Pos idx (tsiz - 1) 0) idx idx leafDigest pps
   where
-    verify (_, sn) r [] = sn == 0 && r == rootDigest
-    verify (_, 0) _ _ = False
-    verify fsn@(fn, sn) r (p : ps)
+    -- The current node covers the leaves from lo to hi.
+    verify (Pos _ sn _) _ _ r [] = sn == 0 && r == rootDigest
+    verify (Pos _ 0 _) _ _ _ _ = False
+    verify pos@(Pos fn sn lv) lo hi r (p : ps)
         | fn `testBit` 0 || fn == sn =
-            let r' = hash2 set p r
-                fsn' = shiftR1 $ untilSet fsn
-             in verify fsn' r' ps
+            let pos'@(Pos fn' _ lv') = untilSet pos
+                lo' = (fn' - 1) `unsafeShiftL` lv'
+                r' = nodeHash set lo' hi p r
+             in verify (shiftR1 pos') lo' hi r' ps
         | otherwise =
-            let r' = hash2 set r p
-                fsn' = shiftR1 fsn
-             in verify fsn' r' ps
+            let hi' = rightEdge (tsiz - 1) fn lv
+                r' = nodeHash set lo hi' r p
+             in verify (shiftR1 pos) lo hi' r' ps
 
 ----------------------------------------------------------------
 
@@ -390,27 +408,29 @@ verifyConsistencyProof set firstHash secondHash (ConsistencyProof first second p
     | first == second = null path && firstHash == secondHash
     | otherwise = case path' of
         [] -> False
-        c : cs -> verify (untilNotSet (first - 1, second - 1)) c c cs
+        c : cs ->
+            let pos@(Pos fn _ lv) = untilNotSet (Pos (first - 1) (second - 1) 0)
+                lo = fn `unsafeShiftL` lv
+             in verify pos lo (first - 1) (second - 1) c c cs
   where
     path'
         | isPowerOf2 first = firstHash : path
         | otherwise = path
+    -- The first and second nodes cover the leaves from lo to hf and hs.
     -- RFC 9162 Sec 2.1.4.2: sn must be 0 at the end.
-    verify (_, sn) fr sr [] = sn == 0 && fr == firstHash && sr == secondHash
-    verify (_, 0) _ _ _ = False
-    verify fsn@(fn, sn) fr sr (c : cs)
+    verify (Pos _ sn _) _ _ _ fr sr [] = sn == 0 && fr == firstHash && sr == secondHash
+    verify (Pos _ 0 _) _ _ _ _ _ _ = False
+    verify pos@(Pos fn sn lv) lo hf hs fr sr (c : cs)
         | fn `testBit` 0 || fn == sn =
-            let fr' = hash2 set c fr
-                sr' = hash2 set c sr
-                fsn'
-                    | not (fn `testBit` 0) = untilSet fsn
-                    | otherwise = fsn
-                fsn'' = shiftR1 fsn'
-             in verify fsn'' fr' sr' cs
+            let pos'@(Pos fn' _ lv') = untilSet pos
+                lo' = (fn' - 1) `unsafeShiftL` lv'
+                fr' = nodeHash set lo' hf c fr
+                sr' = nodeHash set lo' hs c sr
+             in verify (shiftR1 pos') lo' hf hs fr' sr' cs
         | otherwise =
-            let sr' = hash2 set sr c
-                fsn' = shiftR1 fsn
-             in verify fsn' fr sr' cs
+            let hs' = rightEdge (second - 1) fn lv
+                sr' = nodeHash set lo hs' sr c
+             in verify (shiftR1 pos) lo hf hs' fr sr' cs
 
 ----------------------------------------------------------------
 
@@ -423,16 +443,30 @@ isPowerOf2 n = (n .&. (n - 1)) == 0
 maxPowerOf2 :: Int -> Int
 maxPowerOf2 n = 2 ^ (width n - 1)
 
-shiftR1 :: (Int, Int) -> (Int, Int)
-shiftR1 (x, y) = (x `unsafeShiftR` 1, y `unsafeShiftR` 1)
+-- | fn and sn of RFC 9162 Sec 2.1.3.2 and 2.1.4.2, and how many times
+--   they have been shifted, which is the level of the nodes they index.
+data Pos = Pos !Int !Int !Int
 
-untilNotSet :: (Int, Int) -> (Int, Int)
-untilNotSet fsn@(fn, _)
-    | fn `testBit` 0 = untilNotSet $ shiftR1 fsn
-    | otherwise = fsn
+shiftR1 :: Pos -> Pos
+shiftR1 (Pos x y l) = Pos (x `unsafeShiftR` 1) (y `unsafeShiftR` 1) (l + 1)
 
-untilSet :: (Int, Int) -> (Int, Int)
-untilSet fsn@(fn, _)
-    | fn == 0 = fsn
-    | fn `testBit` 0 = fsn
-    | otherwise = untilSet $ shiftR1 fsn
+untilNotSet :: Pos -> Pos
+untilNotSet pos@(Pos fn _ _)
+    | fn `testBit` 0 = untilNotSet $ shiftR1 pos
+    | otherwise = pos
+
+untilSet :: Pos -> Pos
+untilSet pos@(Pos fn _ _)
+    | fn == 0 = pos
+    | fn `testBit` 0 = pos
+    | otherwise = untilSet $ shiftR1 pos
+
+-- | The last leaf covered by the right sibling of node fn at level lv,
+--   in a tree whose last leaf is end.
+rightEdge :: Index -> Int -> Int -> Index
+rightEdge end fn lv
+    | sib > end - (w - 1) = end
+    | otherwise = sib + (w - 1)
+  where
+    w = 1 `unsafeShiftL` lv
+    sib = (fn + 1) `unsafeShiftL` lv

@@ -4,6 +4,7 @@
 module HashTreeSpec where
 
 import Crypto.Hash
+import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
 import Data.ByteString.Base64
@@ -54,6 +55,36 @@ spec = do
             let set' = set{hash1 = hash1 set . C8.pack}
                 xs = ["0", "1", "2"] :: [String]
             info (fromList set' xs) `shouldBe` info (fromList set (map C8.pack xs))
+    describe "hash2Range" $ do
+        let setR = set{hash2Range = Just rangeHash}
+            n = 33
+            mhtR = fromList setR (map (C8.pack . show) [0 .. n - 1])
+            digR i = fromJust $ digest i mhtR
+        prop "builds the same tree as toHashTree" $ \(Input bss) ->
+            let Just ht = currentHead $ fromList setR bss
+             in ht == toHashTree setR bss
+        it "passes the covered range of each node" $ do
+            let [h0, h1, h2] = map (hash1 set) ["0", "1", "2"]
+            snd (info (fromList setR ["0", "1", "2"]))
+                `shouldBe` rangeHash 0 2 (rangeHash 0 1 h0 h1) h2
+        it "verifies all inclusion proofs" $
+            and
+                [ verifyInclusionProof setR leaf (digR t) proof
+                    && (t == 1 || not (verifyInclusionProof set leaf (digR t) proof))
+                | t <- [1 .. n]
+                , i <- [0 .. t - 1]
+                , let leaf = hash1 set (C8.pack (show i))
+                      proof = fromJust $ generateInclusionProof leaf t mhtR
+                ]
+                `shouldBe` True
+        it "verifies all consistency proofs" $
+            and
+                [ verifyConsistencyProof setR (digR m) (digR t) proof
+                | t <- [1 .. n]
+                , m <- [1 .. t]
+                , let proof = fromJust $ generateConsistencyProof m t mhtR
+                ]
+                `shouldBe` True
     describe "verifyInclusionProof" $ do
         it "can verify the certificate transparency" $
             verifyInclusionProof set dl d2 iProof `shouldBe` True
@@ -147,6 +178,11 @@ spec = do
                 proof = fromJust $ generateInclusionProof leaf 2 mht
             verifyInclusionProof set leaf (fromJust $ digest 2 mht) proof{leafIndex = -2}
                 `shouldBe` False
+
+-- A hash which depends on the covered range.
+rangeHash :: Index -> Index -> Digest SHA256 -> Digest SHA256 -> Digest SHA256
+rangeHash l r x y =
+    hash $ BS.concat [C8.pack (show (l, r)), BA.convert x, BA.convert y]
 
 adjust :: Int -> Int -> Int
 adjust x b
