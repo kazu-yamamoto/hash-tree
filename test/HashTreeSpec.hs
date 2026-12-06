@@ -7,7 +7,7 @@ import Crypto.Hash
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
 import Data.ByteString.Base64
-import Data.ByteString.Char8 ()
+import qualified Data.ByteString.Char8 as C8
 import Data.HashTree
 import Data.HashTree.Internal
 import Data.Maybe
@@ -50,6 +50,10 @@ spec = do
         it "computes the root of duplicate elements" $ do
             let h = hash1 set "a"
             info (fromList set ["a", "a"]) `shouldBe` (2, hash2 set h h)
+        it "accepts an input type which is not ByteArrayAccess" $ do
+            let set' = set{hash1 = hash1 set . C8.pack}
+                xs = ["0", "1", "2"] :: [String]
+            info (fromList set' xs) `shouldBe` info (fromList set (map C8.pack xs))
     describe "verifyInclusionProof" $ do
         it "can verify the certificate transparency" $
             verifyInclusionProof set dl d2 iProof `shouldBe` True

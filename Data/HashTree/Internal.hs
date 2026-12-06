@@ -23,7 +23,7 @@ module Data.HashTree.Internal (
     verifyConsistencyProof,
 ) where
 
-import Crypto.Hash (Digest, HashAlgorithm, SHA256, hash)
+import Crypto.Hash (Digest, SHA256, hash)
 import Data.Bits (
     countLeadingZeros,
     finiteBitSize,
@@ -31,7 +31,6 @@ import Data.Bits (
     unsafeShiftR,
     (.&.),
  )
-import Data.ByteArray (ByteArrayAccess)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
@@ -163,8 +162,7 @@ idxr (Empty _) = error "idxr"
 -- >>> info $ fromList defaultSettings ["0","1","2"]
 -- (3,725d5230db68f557470dc35f1d8865813acd7ebb07ad152774141decbae71327)
 fromList
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> [inp] -> MerkleHashTrees inp ha
+    :: Settings inp ha -> [inp] -> MerkleHashTrees inp ha
 fromList set xs = L.foldl' (flip add) (empty set) xs
 
 -- | Adding (appending) an element. O(log n)
@@ -173,8 +171,7 @@ fromList set xs = L.foldl' (flip add) (empty set) xs
 -- >>> info $ add "1" $ empty defaultSettings
 -- (1,2215e8ac4e2b871c2a48189e79738c956c081e23ac2f2415bf77da199dfd920c)
 add
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => inp -> MerkleHashTrees inp ha -> MerkleHashTrees inp ha
+    :: inp -> MerkleHashTrees inp ha -> MerkleHashTrees inp ha
 add a mht@(MerkleHashTrees set tsiz htdb idb) =
     case IntMap.lookup tsiz htdb of
         Just ht ->
@@ -210,8 +207,7 @@ add a mht@(MerkleHashTrees set tsiz htdb idb) =
 -- | A simple algorithm to create a binary balanced tree. O(n log n)
 --   This is just for testing.
 toHashTree
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> [inp] -> HashTree inp ha
+    :: Settings inp ha -> [inp] -> HashTree inp ha
 toHashTree set [] = Empty $ hash0 set -- not used
 toHashTree set xs = ht
   where
@@ -220,26 +216,22 @@ toHashTree set xs = ht
     ht = buildup set leaves
 
 leaf
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> inp -> Index -> HashTree inp ha
+    :: Settings inp ha -> inp -> Index -> HashTree inp ha
 leaf set x i = Leaf (hash1 set x) i x
 
 link
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> HashTree inp ha -> HashTree inp ha -> HashTree inp ha
+    :: Settings inp ha -> HashTree inp ha -> HashTree inp ha -> HashTree inp ha
 link set l r = Node h (idxl l) (idxr r) l r
   where
     h = hash2 set (value l) (value r)
 
 buildup
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> [HashTree inp ha] -> HashTree inp ha
+    :: Settings inp ha -> [HashTree inp ha] -> HashTree inp ha
 buildup _ [ht] = ht
 buildup set hts = buildup set (pairing set hts)
 
 pairing
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha -> [HashTree inp ha] -> [HashTree inp ha]
+    :: Settings inp ha -> [HashTree inp ha] -> [HashTree inp ha]
 pairing set (t : u : vs) = link set t u : pairing set vs
 pairing _ hts = hts
 
@@ -300,8 +292,7 @@ generateInclusionProof h tsiz (MerkleHashTrees _ _ htdb idb) = do
 -- >>> verifyInclusionProof defaultSettings leafDigest rootDigest proof
 -- True
 verifyInclusionProof
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha
+    :: Settings inp ha
     -> Digest ha
     -- ^ The target hash (leaf digest)
     -> Digest ha
@@ -384,8 +375,7 @@ generateConsistencyProof m n (MerkleHashTrees _ _ htdb _)
 -- >>> verifyConsistencyProof defaultSettings digestM digestN proof
 -- True
 verifyConsistencyProof
-    :: (ByteArrayAccess inp, HashAlgorithm ha)
-    => Settings inp ha
+    :: Settings inp ha
     -> Digest ha -- start
     -> Digest ha -- end
     -> ConsistencyProof ha
