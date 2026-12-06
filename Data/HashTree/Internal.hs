@@ -87,6 +87,11 @@ type TreeSize = Int
 -- | The data type for Merkle Hash Trees.
 --   The first parameter is input data type.
 --   The second one is digest data type.
+--
+--   All versions of the tree are kept to generate proofs for any past
+--   tree size. They share subtrees, but each 'add' allocates O(log n)
+--   nodes, so the memory usage is O(n log n). The input elements are
+--   kept as well.
 data MerkleHashTrees inp ha = MerkleHashTrees
     { settings :: !(Settings inp ha)
     , size :: !TreeSize
