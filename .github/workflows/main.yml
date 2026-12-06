@@ -137,6 +137,16 @@ jobs:
     - name: Run tests
       run: cabal test ${{ env.target-config }} all
 
+    # The examples in the Haddock do not depend on the compiler, so one job
+    # is enough.  doctest is built into the store, which the cache keeps.
+    - name: Run doctest
+      if: ${{ runner.os == 'Linux' && matrix.ghc == '9.12' }}
+      shell: bash
+      run: |
+        opts="--overwrite-policy=always --installdir=$HOME/bin"
+        cabal install --offline $opts doctest || cabal install $opts doctest
+        cabal repl --with-repl=$HOME/bin/doctest ${{ env.target-config }}
+
     # Saved after the build, so the entry holds the build products too, and
     # only from the default branch: a cache written on a branch is visible
     # only to that branch, while one written on the default branch is visible
