@@ -110,7 +110,7 @@ currentHead :: MerkleHashTrees inp ha -> Maybe (HashTree inp ha)
 currentHead (MerkleHashTrees _ tsiz htdb _) = IntMap.lookup tsiz htdb
 
 -- | Getting the root information of the Merkle Hash Tree.
---   A pair of the current size and the current Merle Tree Hash is returned.
+--   A pair of the current size and the current Merkle Tree Hash is returned.
 info :: MerkleHashTrees inp ha -> (TreeSize, Digest ha)
 info mht = case digest siz mht of
     Just h -> (siz, h)
@@ -395,7 +395,7 @@ verifyConsistencyProof set firstHash secondHash (ConsistencyProof first second p
     | first == second = null path && firstHash == secondHash
     | otherwise = case path' of
         [] -> False
-        c : cs -> verify (untilNotSet (first - 1, second - 1)) c c cs -- fixme:cs
+        c : cs -> verify (untilNotSet (first - 1, second - 1)) c c cs
   where
     path'
         | isPowerOf2 first = firstHash : path
